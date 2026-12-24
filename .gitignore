@@ -1,0 +1,12 @@
+work/
+.nextflow*
+results*/
+*.html
+.Rhistory
+.RData
+.DS_Store
+# Never commit sample metadata or sequencing data
+*.xlsx
+*.bam
+*.bw
+*.fastq.gz

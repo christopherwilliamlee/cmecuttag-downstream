@@ -1,0 +1,17 @@
+name: cmecuttag-downstream
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base=4.4
+  - bioconductor-chipseeker=1.42
+  - bioconductor-rgreat=2.8
+  - bioconductor-rtracklayer=1.66
+  - bioconductor-genomicranges=1.58
+  - bioconductor-txdbmaker=1.2
+  - bioconductor-org.hs.eg.db=3.20
+  - r-dplyr
+  - r-data.table
+  - r-ggplot2
+  - r-optparse
+  - r-testthat
