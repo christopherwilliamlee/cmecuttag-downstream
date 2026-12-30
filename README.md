@@ -65,6 +65,12 @@ continuous integration tests and publishes from `main`, `ghcr.io/christopherwill
 To build it yourself instead:
 `docker build -t ghcr.io/christopherwilliamlee/cmecuttag-downstream:0.1.0 .`
 
+A published version of the image is never overwritten. **Changing the image requires raising the
+version** in `nextflow.config`, both in `process.container` and in `manifest.version`. Every push to
+`main` publishes `sha-<commit>` and moves `latest`; the version tag is written only the first time,
+and after that the publishing step fails until the version is raised. This includes pushes that do
+not change the image.
+
 ## Programs used, and what each one is for
 
 | Program | What it does here |

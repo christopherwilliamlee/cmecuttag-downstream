@@ -49,6 +49,8 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-24.04
+    # One publication at a time, so that two pushes cannot both find the version tag free
+    concurrency: image-${{ github.ref }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -83,9 +85,33 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE"
-          docker tag "$IMAGE" "${IMAGE%:*}:sha-${GITHUB_SHA::7}"
-          docker push "${IMAGE%:*}:sha-${GITHUB_SHA::7}"
+          NAME="${IMAGE%:*}"
+          VERSION="${IMAGE##*:}"
+
+          # These two follow every push to main
+          for TAG in "sha-${GITHUB_SHA::7}" latest; do
+            docker tag "$IMAGE" "$NAME:$TAG"
+            docker push "$NAME:$TAG"
+          done
+
+          # The version tag is written once. Only a clear "not found" from the registry allows it:
+          # any other answer fails, so that an error can never overwrite a published version.
+          REPO="${NAME#ghcr.io/}"
+          PULL=$(curl -sSf --retry 5 -u "$GITHUB_ACTOR:$TOKEN" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:$REPO:pull" | jq -er .token)
+          STATUS=$(curl -sS --retry 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $PULL" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' \
+            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+            -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+            -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$REPO/manifests/$VERSION")
+          case "$STATUS" in
+            404) docker push "$IMAGE" ;;
+            200) echo "::error::$IMAGE is already published. Raise the version in nextflow.config."
+                 exit 1 ;;
+            *)   echo "::error::Could not tell whether $IMAGE exists (HTTP $STATUS)."
+                 exit 1 ;;
+          esac
 
       - name: Show the logs of the failed tasks
         if: failure()
