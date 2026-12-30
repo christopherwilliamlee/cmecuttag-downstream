@@ -5,8 +5,32 @@ results*/
 .Rhistory
 .RData
 .DS_Store
-# Never commit sample metadata or sequencing data
+
+# Never commit sample sheets, sample metadata or sequencing data.
+# Only the synthetic files under tests/data are tracked (exceptions below).
+*.csv
+*.tsv
+*.xls
 *.xlsx
+*.broadPeak
+*.narrowPeak
+*.gappedPeak
+*.bed
+*.bed.gz
+*.bedMethyl
+*.bedMethyl.gz
+*.vcf
+*.vcf.gz
+*.bcf
 *.bam
+*.bai
+*.cram
+*.crai
 *.bw
+*.bigWig
+*.fastq
 *.fastq.gz
+*.fq
+*.fq.gz
+
+!tests/data/**
