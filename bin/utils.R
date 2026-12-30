@@ -44,6 +44,13 @@ remove_blacklisted <- function(peaks, blacklist) {
   peaks[!overlapsAny(peaks, blacklist, ignore.strand = TRUE)]
 }
 
+#' Blacklist plus, unless `genome` is "none", the assembly gaps of that genome.
+#' The gap tables of the common assemblies, hg38 included, ship with rGREAT.
+excluded_regions <- function(blacklist, genome, chroms) {
+  if (genome == "none") return(blacklist)
+  suppressWarnings(c(blacklist, rGREAT::getGapFromUCSC(genome, chroms)))
+}
+
 #' Collapse ChIPseeker's detailed annotation strings into broad classes.
 group_annotation <- function(annotation) {
   group <- case_when(

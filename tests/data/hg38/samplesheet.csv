@@ -1,0 +1,5 @@
+sample_id,group,peaks
+case_1,case,case_1.broadPeak
+case_2,case,case_2.broadPeak
+control_1,control,control_1.broadPeak
+control_2,control,control_2.broadPeak

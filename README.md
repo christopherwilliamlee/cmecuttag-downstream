@@ -21,6 +21,17 @@ set of genes. `tests/check_outputs.R` asserts that the workflow finds that set i
 nothing in the controls, and that the counts add up.
 `tests/make_test_data.R` writes the data and shows exactly what was planted.
 
+A second test, `test_hg38`, runs synthetic peaks against the default public references, which it
+downloads. It covers what the first one cannot: Gene Ontology enrichment (no `--gene_sets`) and the
+exclusion of the hg38 assembly gaps. The case peaks are planted on the 42 genes of GO:0006120.
+
+```bash
+nextflow run . -profile test_hg38,conda
+Rscript tests/check_outputs_hg38.R results_test_hg38
+```
+
+Continuous integration (`.github/workflows/ci.yml`) runs the unit tests and both tests.
+
 The first run also builds the environment, which is R plus the Bioconductor packages, about 3 GB on
 disk. How long that takes depends mostly on the connection and the disk. Nextflow
 shows no progress while it happens, and the environment is cached for later runs.

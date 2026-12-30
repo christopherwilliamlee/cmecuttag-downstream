@@ -77,3 +77,17 @@ test_that("reference methylation is weighted by coverage", {
   cpgs$percent <- c(0, 0, 100)
   expect_equal(reference_methylation(gr(1), cpgs)$reference_percent, 80)
 })
+
+test_that("hg38 assembly gaps are excluded along with the blacklist", {
+  blacklist <- gr(20000001, chrom = "chr13")
+  x <- excluded_regions(blacklist, "hg38", "chr13")
+  # the unsequenced short arm of chromosome 13
+  expect_true(all(overlapsAny(gr(c(1000000, 15000000), chrom = "chr13"), x)))
+  expect_true(overlapsAny(blacklist, x))
+  expect_setequal(as.character(seqnames(x)), "chr13")
+})
+
+test_that("genome 'none' excludes only the blacklist", {
+  blacklist <- gr(1)
+  expect_identical(excluded_regions(blacklist, "none", "chr1"), blacklist)
+})

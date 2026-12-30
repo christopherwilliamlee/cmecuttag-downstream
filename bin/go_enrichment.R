@@ -48,10 +48,8 @@ if (is.null(opt$gene_sets)) {
 }
 
 # Regions that can never contain a peak do not belong in the background
-exclude <- granges(import(opt$blacklist, format = "BED"))
-if (opt$genome != "none") {
-  exclude <- suppressWarnings(c(exclude, getGapFromUCSC(opt$genome, names(sizes))))
-}
+exclude <- excluded_regions(granges(import(opt$blacklist, format = "BED")),
+                            opt$genome, names(sizes))
 exclude <- reduce(exclude[as.character(seqnames(exclude)) %in% seqlevels(domains)])
 
 result <- great(regions, gene_sets, extended_tss = domains, exclude = exclude,

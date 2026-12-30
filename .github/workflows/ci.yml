@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NXF_ANSI_LOG: 'false'
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nf-core/setup-nextflow@v3.1.0
+        with:
+          version: '25.04.6'
+
+      - name: Create the environment from envs/environment.yml
+        run: |
+          "$CONDA/bin/conda" env create -q -p "$HOME/env" -f envs/environment.yml
+          echo "$HOME/env/bin" >> "$GITHUB_PATH"
+
+      - name: Unit tests
+        run: Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
+
+      - name: Test profile, synthetic references
+        run: |
+          nextflow run . -profile test
+          Rscript tests/check_outputs.R results_test
+
+      - name: Test profile, public hg38 references and Gene Ontology
+        run: |
+          nextflow run . -profile test_hg38
+          Rscript tests/check_outputs_hg38.R results_test_hg38
+
+      - name: Show the logs of the failed tasks
+        if: failure()
+        run: |
+          cat .nextflow.log || true
+          find work -name .command.err -exec tail -n 30 {} + || true
