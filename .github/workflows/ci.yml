@@ -68,7 +68,10 @@ jobs:
           IMAGE=$(nextflow config -flat -profile docker . | sed -n "s/^process.container = '\(.*\)'$/\1/p")
           test -n "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          docker build -t "$IMAGE" .
+          # Recorded in the image, to tell later whether a published version holds the same inputs
+          INPUTS=$(python3 .github/image_inputs.py)
+          echo "INPUTS=$INPUTS" >> "$GITHUB_ENV"
+          docker build --label "cmecuttag.inputs=$INPUTS" -t "$IMAGE" .
 
       - name: Unit tests and both test profiles inside the image
         run: |
@@ -96,10 +99,11 @@ jobs:
 
           # The version tag is written once. Only a clear "not found" from the registry allows it:
           # any other answer fails, so that an error can never overwrite a published version.
+          # A published version is left as it is when the inputs of the image have not changed.
           REPO="${NAME#ghcr.io/}"
           PULL=$(curl -sSf --retry 5 -u "$GITHUB_ACTOR:$TOKEN" \
             "https://ghcr.io/token?service=ghcr.io&scope=repository:$REPO:pull" | jq -er .token)
-          STATUS=$(curl -sS --retry 5 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $PULL" \
+          STATUS=$(curl -sS --retry 5 -o "$RUNNER_TEMP/manifest.json" -w '%{http_code}' -H "Authorization: Bearer $PULL" \
             -H 'Accept: application/vnd.oci.image.index.v1+json' \
             -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
             -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
@@ -107,8 +111,15 @@ jobs:
             "https://ghcr.io/v2/$REPO/manifests/$VERSION")
           case "$STATUS" in
             404) docker push "$IMAGE" ;;
-            200) echo "::error::$IMAGE is already published. Raise the version in nextflow.config."
-                 exit 1 ;;
+            200) CONFIG=$(jq -er .config.digest "$RUNNER_TEMP/manifest.json")
+                 PUBLISHED=$(curl -sSfL --retry 5 -H "Authorization: Bearer $PULL" \
+                   "https://ghcr.io/v2/$REPO/blobs/$CONFIG" | jq -r '.config.Labels["cmecuttag.inputs"] // empty')
+                 if [ "$PUBLISHED" = "$INPUTS" ]; then
+                   echo "$IMAGE is already published with the same inputs: left as it is."
+                 else
+                   echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
+                   exit 1
+                 fi ;;
             *)   echo "::error::Could not tell whether $IMAGE exists (HTTP $STATUS)."
                  exit 1 ;;
           esac

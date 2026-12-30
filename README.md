@@ -67,9 +67,11 @@ To build it yourself instead:
 
 A published version of the image is never overwritten. **Changing the image requires raising the
 version** in `nextflow.config`, both in `process.container` and in `manifest.version`. Every push to
-`main` publishes `sha-<commit>` and moves `latest`; the version tag is written only the first time,
-and after that the publishing step fails until the version is raised. This includes pushes that do
-not change the image.
+`main` publishes `sha-<commit>` and moves `latest`. The version tag is written only the first time.
+After that, the publishing step leaves it as it is when nothing that goes into the image changed,
+and fails when something did and the version was not raised. What goes into the image is the
+`Dockerfile`, `envs/environment.yml` and the sources of its `COPY` and `ADD` instructions
+(`.github/image_inputs.py`).
 
 ## Programs used, and what each one is for
 
