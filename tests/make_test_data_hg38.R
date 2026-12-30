@@ -27,6 +27,12 @@ target <- genes[genes$gene_name %in% members]
 tss <- ifelse(as.character(strand(target)) == "-", end(target), start(target))
 tss_chrom <- as.character(seqnames(target))
 
+# One peak in each of 12 telomeres (UCSC hg38 gap table) that the blacklist does not cover,
+# so that only the exclusion of assembly gaps can remove them. 1-based gap starts.
+gap_chrom <- paste0("chr", c(2, 6, 6, 8, 8, 9, 13, 14, 16, 17, 20, 22))
+gap_start <- c(1, 1, 170795980, 1, 145128637, 1, 1, 107033719, 1, 83247442, 64434168, 1)
+gap_peaks <- as.integer(gap_start + 4000)
+
 write_peaks <- function(id, planted, n_background) {
   bg <- sample(autosomes, n_background, TRUE, prob = sizes)
   chrom <- c(if (planted) tss_chrom, bg)
@@ -34,10 +40,15 @@ write_peaks <- function(id, planted, n_background) {
              floor(runif(n_background) * (sizes[bg] - 1000)))
   o <- order(chrom, start)
   n <- length(o)
+  peaks <- data.frame(chrom = chrom[o], start = as.integer(start[o]),
+                      end = as.integer(start[o]) + 400L,
+                      name = paste0(id, "_peak_", seq_len(n)), score = 100, strand = ".",
+                      signal = round(runif(n, 3, 9), 2), p = 8, q = 5)
+  peaks <- rbind(peaks, data.frame(chrom = gap_chrom, start = gap_peaks, end = gap_peaks + 400L,
+                                   name = paste0(id, "_gap_", seq_along(gap_peaks)),
+                                   score = 100, strand = ".", signal = 5, p = 8, q = 5))
   write.table(
-    data.frame(chrom[o], as.integer(start[o]), as.integer(start[o]) + 400L,
-               paste0(id, "_peak_", seq_len(n)), 100, ".",
-               round(runif(n, 3, 9), 2), 8, 5),
+    peaks,
     file.path(out, paste0(id, ".broadPeak")),
     sep = "\t", quote = FALSE, row.names = FALSE, col.names = FALSE)
 }

@@ -23,7 +23,8 @@ nothing in the controls, and that the counts add up.
 
 A second test, `test_hg38`, runs synthetic peaks against the default public references, which it
 downloads. It covers what the first one cannot: Gene Ontology enrichment (no `--gene_sets`) and the
-exclusion of the hg38 assembly gaps. The case peaks are planted on the 42 genes of GO:0006120.
+exclusion of the hg38 assembly gaps. The case peaks are planted on the 42 genes of GO:0006120,
+and every sample has peaks in 12 telomeres that only the gap exclusion can remove.
 
 ```bash
 nextflow run . -profile test_hg38,conda
@@ -152,7 +153,8 @@ Every table is a CSV file. With `-profile test` they go to `results_test/`, othe
 
 `reference/` is written only when `--reference_bedmethyl` is given.
 
-The columns to read first in an enrichment table are `description`, `fold_enrichment` (observed over
+`regions_tested` is the number of regions left after the blacklist and the assembly gaps are
+excluded. The columns to read first in an enrichment table are `description`, `fold_enrichment` (observed over
 expected), `observed_region_hits` (regions that fall in the set), `p_adjust` (binomial test),
 `p_adjust_hyper` (hypergeometric test) and `significant`, which is `TRUE` only when both adjusted
 values are below `--fdr`. Gene sets hit by fewer than five regions are left out.
