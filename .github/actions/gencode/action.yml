@@ -1,0 +1,46 @@
+name: GENCODE annotation
+description: >
+  Puts the GTF named in nextflow.config in ref/, from the cache or from EBI with retries,
+  and sets GTF to its path. Needs the repository checked out and Nextflow installed.
+runs:
+  using: composite
+  steps:
+    # nextflow.config is the only place with the address. The file name carries the exact
+    # GENCODE version, and it is in the cache key: another version never reuses this file.
+    - name: Name the GENCODE file
+      id: gencode
+      shell: bash
+      run: |
+        URL=$(nextflow config -flat -profile test_hg38 . | sed -n "s/^params.gtf = '\(.*\)'$/\1/p")
+        FILE="${URL##*/}"
+        [[ "$FILE" =~ ^gencode\.v[0-9]+\..*\.gtf\.gz$ ]] || { echo "::error::Unexpected GTF address: $URL"; exit 1; }
+        echo "url=$URL" >> "$GITHUB_OUTPUT"
+        echo "file=$FILE" >> "$GITHUB_OUTPUT"
+        echo "GTF=$PWD/ref/$FILE" >> "$GITHUB_ENV"
+
+    - name: Restore it from the cache
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ref/${{ steps.gencode.outputs.file }}
+        key: gtf-${{ steps.gencode.outputs.file }}
+
+    # Downloaded to another name, so that an incomplete file is never cached
+    - name: Download it
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        URL: ${{ steps.gencode.outputs.url }}
+      run: |
+        mkdir -p ref
+        curl -sSfL --retry 10 --retry-delay 20 --retry-all-errors --connect-timeout 30 -o ref/download "$URL"
+        gzip -t ref/download
+        mv ref/download "$GTF"
+
+    # Saved at once, so that a later failure does not discard the download
+    - name: Save it to the cache
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ref/${{ steps.gencode.outputs.file }}
+        key: gtf-${{ steps.gencode.outputs.file }}

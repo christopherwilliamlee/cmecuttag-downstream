@@ -35,9 +35,11 @@ jobs:
           nextflow run . -profile test
           Rscript tests/check_outputs.R results_test
 
+      - uses: ./.github/actions/gencode
+
       - name: Test profile, public hg38 references and Gene Ontology
         run: |
-          nextflow run . -profile test_hg38
+          nextflow run . -profile test_hg38 --gtf "$GTF"
           Rscript tests/check_outputs_hg38.R results_test_hg38
 
       - name: Show the logs of the failed tasks
@@ -91,13 +93,15 @@ jobs:
       - name: Build the image
         run: docker build --label "cmecuttag.inputs=$INPUTS" -t "$IMAGE" .
 
+      - uses: ./.github/actions/gencode
+
       - name: Unit tests and both test profiles inside the image
         run: |
           in_image() { docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" "$IMAGE" "$@"; }
           in_image Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
           nextflow run . -profile test,docker
           in_image Rscript tests/check_outputs.R results_test
-          nextflow run . -profile test_hg38,docker
+          nextflow run . -profile test_hg38,docker --gtf "$GTF"
           in_image Rscript tests/check_outputs_hg38.R results_test_hg38
 
       - name: Publish the image to GHCR
