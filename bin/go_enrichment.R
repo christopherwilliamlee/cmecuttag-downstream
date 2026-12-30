@@ -48,16 +48,16 @@ if (is.null(opt$gene_sets)) {
 }
 
 # Regions that can never contain a peak do not belong in the background
-exclude <- granges(import(opt$blacklist, format = "BED"))
-if (opt$genome != "none") {
-  exclude <- suppressWarnings(c(exclude, getGapFromUCSC(opt$genome, names(sizes))))
-}
+exclude <- excluded_regions(granges(import(opt$blacklist, format = "BED")),
+                            opt$genome, names(sizes))
 exclude <- reduce(exclude[as.character(seqnames(exclude)) %in% seqlevels(domains)])
 
 result <- great(regions, gene_sets, extended_tss = domains, exclude = exclude,
                 verbose = FALSE)
 table <- getEnrichmentTable(result)
 table$description <- unname(labels[table$id])
+# Regions left after the blacklist and the gaps are excluded: the n of the binomial test
+table$regions_tested <- rep(result@n_total, nrow(table))
 # Binomial test: corrects for the size of each gene's regulatory domain.
 # Hypergeometric test: guards against one gene collecting many regions.
 table$significant <- table$p_adjust < opt$fdr & table$p_adjust_hyper < opt$fdr

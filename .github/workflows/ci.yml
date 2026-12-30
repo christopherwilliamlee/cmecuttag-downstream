@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NXF_ANSI_LOG: 'false'
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nf-core/setup-nextflow@v3.1.0
+        with:
+          version: '25.04.6'
+
+      - name: Create the environment from envs/environment.yml
+        run: |
+          "$CONDA/bin/conda" env create -q -p "$HOME/env" -f envs/environment.yml
+          echo "$HOME/env/bin" >> "$GITHUB_PATH"
+
+      - name: Unit tests
+        run: Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
+
+      - name: Test profile, synthetic references
+        run: |
+          nextflow run . -profile test
+          Rscript tests/check_outputs.R results_test
+
+      - uses: ./.github/actions/gencode
+
+      - name: Test profile, public hg38 references and Gene Ontology
+        run: |
+          nextflow run . -profile test_hg38 --gtf "$GTF"
+          Rscript tests/check_outputs_hg38.R results_test_hg38
+
+      - name: Show the logs of the failed tasks
+        if: failure()
+        run: |
+          cat .nextflow.log || true
+          find work -name .command.err -exec tail -n 30 {} + || true
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    # One publication at a time, so that two pushes cannot both find the version tag free
+    concurrency: image-${{ github.ref }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nf-core/setup-nextflow@v3.1.0
+        with:
+          version: '25.04.6'
+
+      # The name in nextflow.config is the only one: what the docker profile runs is what is built
+      - name: Name the image and hash its inputs
+        run: |
+          IMAGE=$(nextflow config -flat -profile docker . | sed -n "s/^process.container = '\(.*\)'$/\1/p")
+          test -n "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          INPUTS=$(python3 .github/image_inputs.py)
+          echo "INPUTS=$INPUTS" >> "$GITHUB_ENV"
+
+      # Before the build, so that a forgotten version is reported early and before the merge
+      - name: Check that changed inputs come with a new version
+        if: github.event_name == 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          STATE=$(.github/published_state.sh "$IMAGE" "$INPUTS")
+          case "$STATE" in
+            absent) echo "$IMAGE is not published yet." ;;
+            denied) echo "::warning::GHCR denied access to $IMAGE, as it does for a package that does not exist yet. Nothing was compared." ;;
+            same) echo "$IMAGE is published with the same inputs." ;;
+            changed) echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
+                     exit 1 ;;
+            *) exit 1 ;;
+          esac
+
+      # The inputs are recorded in the image, to compare with them later
+      - name: Build the image
+        run: docker build --label "cmecuttag.inputs=$INPUTS" -t "$IMAGE" .
+
+      - uses: ./.github/actions/gencode
+
+      - name: Unit tests and both test profiles inside the image
+        run: |
+          in_image() { docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" "$IMAGE" "$@"; }
+          in_image Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
+          nextflow run . -profile test,docker
+          in_image Rscript tests/check_outputs.R results_test
+          nextflow run . -profile test_hg38,docker --gtf "$GTF"
+          in_image Rscript tests/check_outputs_hg38.R results_test_hg38
+
+      - name: Publish the image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          NAME="${IMAGE%:*}"
+          VERSION="${IMAGE##*:}"
+
+          # These two follow every push to main
+          for TAG in "sha-${GITHUB_SHA::7}" latest; do
+            docker tag "$IMAGE" "$NAME:$TAG"
+            docker push "$NAME:$TAG"
+          done
+
+          # The version tag is written once. Only a clear "not found" allows it: a refusal or an
+          # error fails, so that neither can overwrite a published version. A published version
+          # is left as it is when the inputs of the image have not changed.
+          STATE=$(.github/published_state.sh "$IMAGE" "$INPUTS")
+          case "$STATE" in
+            absent) docker push "$IMAGE" ;;
+            same) echo "$IMAGE is already published with the same inputs: left as it is." ;;
+            changed) echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
+                     exit 1 ;;
+            *) echo "::error::Could not tell whether $IMAGE exists ($STATE)."
+               exit 1 ;;
+          esac
+
+      - name: Show the logs of the failed tasks
+        if: failure()
+        run: |
+          cat .nextflow.log || true
+          find work -name .command.err -exec tail -n 30 {} + || true

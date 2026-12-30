@@ -21,6 +21,19 @@ set of genes. `tests/check_outputs.R` asserts that the workflow finds that set i
 nothing in the controls, and that the counts add up.
 `tests/make_test_data.R` writes the data and shows exactly what was planted.
 
+A second test, `test_hg38`, runs synthetic peaks against the default public references, which it
+downloads. It covers what the first one cannot: Gene Ontology enrichment (no `--gene_sets`) and the
+exclusion of the hg38 assembly gaps. The case peaks are planted on the 42 genes of GO:0006120,
+and every sample has peaks in 12 telomeres that only the gap exclusion can remove.
+
+```bash
+nextflow run . -profile test_hg38,conda
+Rscript tests/check_outputs_hg38.R results_test_hg38
+```
+
+Continuous integration (`.github/workflows/ci.yml`) runs the unit tests and both tests, with conda and
+again inside the Docker image.
+
 The first run also builds the environment, which is R plus the Bioconductor packages, about 3 GB on
 disk. How long that takes depends mostly on the connection and the disk. Nextflow
 shows no progress while it happens, and the environment is cached for later runs.
@@ -47,8 +60,19 @@ Rscript tests/check_outputs.R results_test
 ```
 
 `-profile test,micromamba` builds the same environment with micromamba. If the R on your path
-already has the packages, `-profile test` alone uses it. For Docker, build the image first with
-`docker build -t cmecuttag-downstream:0.1.0 .`
+already has the packages, `-profile test` alone uses it. `-profile test,docker` pulls the image that
+continuous integration tests and publishes from `main`, `ghcr.io/christopherwilliamlee/cmecuttag-downstream:0.1.0`.
+To build it yourself instead:
+`docker build -t ghcr.io/christopherwilliamlee/cmecuttag-downstream:0.1.0 .`
+
+A published version of the image is never overwritten. **Changing the image requires raising the
+version** in `nextflow.config`, both in `process.container` and in `manifest.version`. Every push to
+`main` publishes `sha-<commit>` and moves `latest`. The version tag is written only the first time.
+After that, the publishing step leaves it as it is when nothing that goes into the image changed,
+and fails when something did and the version was not raised. What goes into the image is the
+`Dockerfile`, `envs/environment.yml` and the sources of its `COPY` and `ADD` instructions
+(`.github/image_inputs.py`). Pull requests run the same comparison, so a forgotten version shows
+before the merge. The base image is pinned by digest in the `Dockerfile`.
 
 ## Programs used, and what each one is for
 
@@ -110,7 +134,7 @@ S2,control,peaks/S2.broadPeak
 A relative path in the sheet is taken as relative to the sheet itself, not to the directory you
 launch from, so the same sheet works from anywhere. Absolute paths and URLs are used as given.
 
-The references default to public hg38 URLs (GENCODE, the Boyle Lab blacklist, UCSC CpG islands);
+The references default to public hg38 URLs (GENCODE release 47, the Boyle Lab blacklist v2.0, UCSC CpG islands);
 point `--gtf`, `--blacklist` and `--cpg_islands` at local copies to work offline. With
 `--reference_bedmethyl` pointing at an ENCODE CpG bedMethyl file, the workflow also reports how each
 peak looks in a reference methylome. The rest of the parameters are in
@@ -138,7 +162,8 @@ Every table is a CSV file. With `-profile test` they go to `results_test/`, othe
 
 `reference/` is written only when `--reference_bedmethyl` is given.
 
-The columns to read first in an enrichment table are `description`, `fold_enrichment` (observed over
+`regions_tested` is the number of regions left after the blacklist and the assembly gaps are
+excluded. The columns to read first in an enrichment table are `description`, `fold_enrichment` (observed over
 expected), `observed_region_hits` (regions that fall in the set), `p_adjust` (binomial test),
 `p_adjust_hyper` (hypergeometric test) and `significant`, which is `TRUE` only when both adjusted
 values are below `--fdr`. Gene sets hit by fewer than five regions are left out.
