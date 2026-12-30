@@ -45,3 +45,50 @@ jobs:
         run: |
           cat .nextflow.log || true
           find work -name .command.err -exec tail -n 30 {} + || true
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nf-core/setup-nextflow@v3.1.0
+        with:
+          version: '25.04.6'
+
+      # The name in nextflow.config is the only one: what the docker profile runs is what is built
+      - name: Build the image
+        run: |
+          IMAGE=$(nextflow config -flat -profile docker . | sed -n "s/^process.container = '\(.*\)'$/\1/p")
+          test -n "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build -t "$IMAGE" .
+
+      - name: Unit tests and both test profiles inside the image
+        run: |
+          in_image() { docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" "$IMAGE" "$@"; }
+          in_image Rscript -e 'testthat::test_dir("tests/testthat", stop_on_failure = TRUE)'
+          nextflow run . -profile test,docker
+          in_image Rscript tests/check_outputs.R results_test
+          nextflow run . -profile test_hg38,docker
+          in_image Rscript tests/check_outputs_hg38.R results_test_hg38
+
+      - name: Publish the image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker tag "$IMAGE" "${IMAGE%:*}:sha-${GITHUB_SHA::7}"
+          docker push "${IMAGE%:*}:sha-${GITHUB_SHA::7}"
+
+      - name: Show the logs of the failed tasks
+        if: failure()
+        run: |
+          cat .nextflow.log || true
+          find work -name .command.err -exec tail -n 30 {} + || true

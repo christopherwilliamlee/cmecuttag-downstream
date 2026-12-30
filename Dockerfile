@@ -1,4 +1,6 @@
 FROM mambaorg/micromamba:2.0.5
+LABEL org.opencontainers.image.source="https://github.com/christopherwilliamlee/cmecuttag-downstream" \
+      org.opencontainers.image.licenses="MIT"
 COPY envs/environment.yml /tmp/environment.yml
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends procps \

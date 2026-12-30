@@ -30,7 +30,8 @@ nextflow run . -profile test_hg38,conda
 Rscript tests/check_outputs_hg38.R results_test_hg38
 ```
 
-Continuous integration (`.github/workflows/ci.yml`) runs the unit tests and both tests.
+Continuous integration (`.github/workflows/ci.yml`) runs the unit tests and both tests, with conda and
+again inside the Docker image.
 
 The first run also builds the environment, which is R plus the Bioconductor packages, about 3 GB on
 disk. How long that takes depends mostly on the connection and the disk. Nextflow
@@ -58,8 +59,10 @@ Rscript tests/check_outputs.R results_test
 ```
 
 `-profile test,micromamba` builds the same environment with micromamba. If the R on your path
-already has the packages, `-profile test` alone uses it. For Docker, build the image first with
-`docker build -t cmecuttag-downstream:0.1.0 .`
+already has the packages, `-profile test` alone uses it. `-profile test,docker` pulls the image that
+continuous integration tests and publishes from `main`, `ghcr.io/christopherwilliamlee/cmecuttag-downstream:0.1.0`.
+To build it yourself instead:
+`docker build -t ghcr.io/christopherwilliamlee/cmecuttag-downstream:0.1.0 .`
 
 ## Programs used, and what each one is for
 
