@@ -121,7 +121,7 @@ S2,control,peaks/S2.broadPeak
 A relative path in the sheet is taken as relative to the sheet itself, not to the directory you
 launch from, so the same sheet works from anywhere. Absolute paths and URLs are used as given.
 
-The references default to public hg38 URLs (GENCODE, the Boyle Lab blacklist, UCSC CpG islands);
+The references default to public hg38 URLs (GENCODE release 47, the Boyle Lab blacklist v2.0, UCSC CpG islands);
 point `--gtf`, `--blacklist` and `--cpg_islands` at local copies to work offline. With
 `--reference_bedmethyl` pointing at an ENCODE CpG bedMethyl file, the workflow also reports how each
 peak looks in a reference methylome. The rest of the parameters are in
