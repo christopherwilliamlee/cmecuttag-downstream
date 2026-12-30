@@ -63,15 +63,33 @@ jobs:
           version: '25.04.6'
 
       # The name in nextflow.config is the only one: what the docker profile runs is what is built
-      - name: Build the image
+      - name: Name the image and hash its inputs
         run: |
           IMAGE=$(nextflow config -flat -profile docker . | sed -n "s/^process.container = '\(.*\)'$/\1/p")
           test -n "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
-          # Recorded in the image, to tell later whether a published version holds the same inputs
           INPUTS=$(python3 .github/image_inputs.py)
           echo "INPUTS=$INPUTS" >> "$GITHUB_ENV"
-          docker build --label "cmecuttag.inputs=$INPUTS" -t "$IMAGE" .
+
+      # Before the build, so that a forgotten version is reported early and before the merge
+      - name: Check that changed inputs come with a new version
+        if: github.event_name == 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          STATE=$(.github/published_state.sh "$IMAGE" "$INPUTS")
+          case "$STATE" in
+            absent) echo "$IMAGE is not published yet." ;;
+            denied) echo "::warning::GHCR denied access to $IMAGE, as it does for a package that does not exist yet. Nothing was compared." ;;
+            same) echo "$IMAGE is published with the same inputs." ;;
+            changed) echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
+                     exit 1 ;;
+            *) exit 1 ;;
+          esac
+
+      # The inputs are recorded in the image, to compare with them later
+      - name: Build the image
+        run: docker build --label "cmecuttag.inputs=$INPUTS" -t "$IMAGE" .
 
       - name: Unit tests and both test profiles inside the image
         run: |
@@ -97,31 +115,17 @@ jobs:
             docker push "$NAME:$TAG"
           done
 
-          # The version tag is written once. Only a clear "not found" from the registry allows it:
-          # any other answer fails, so that an error can never overwrite a published version.
-          # A published version is left as it is when the inputs of the image have not changed.
-          REPO="${NAME#ghcr.io/}"
-          PULL=$(curl -sSf --retry 5 -u "$GITHUB_ACTOR:$TOKEN" \
-            "https://ghcr.io/token?service=ghcr.io&scope=repository:$REPO:pull" | jq -er .token)
-          STATUS=$(curl -sS --retry 5 -o "$RUNNER_TEMP/manifest.json" -w '%{http_code}' -H "Authorization: Bearer $PULL" \
-            -H 'Accept: application/vnd.oci.image.index.v1+json' \
-            -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-            -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
-            -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-            "https://ghcr.io/v2/$REPO/manifests/$VERSION")
-          case "$STATUS" in
-            404) docker push "$IMAGE" ;;
-            200) CONFIG=$(jq -er .config.digest "$RUNNER_TEMP/manifest.json")
-                 PUBLISHED=$(curl -sSfL --retry 5 -H "Authorization: Bearer $PULL" \
-                   "https://ghcr.io/v2/$REPO/blobs/$CONFIG" | jq -r '.config.Labels["cmecuttag.inputs"] // empty')
-                 if [ "$PUBLISHED" = "$INPUTS" ]; then
-                   echo "$IMAGE is already published with the same inputs: left as it is."
-                 else
-                   echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
-                   exit 1
-                 fi ;;
-            *)   echo "::error::Could not tell whether $IMAGE exists (HTTP $STATUS)."
-                 exit 1 ;;
+          # The version tag is written once. Only a clear "not found" allows it: a refusal or an
+          # error fails, so that neither can overwrite a published version. A published version
+          # is left as it is when the inputs of the image have not changed.
+          STATE=$(.github/published_state.sh "$IMAGE" "$INPUTS")
+          case "$STATE" in
+            absent) docker push "$IMAGE" ;;
+            same) echo "$IMAGE is already published with the same inputs: left as it is." ;;
+            changed) echo "::error::The inputs of the image changed, but $IMAGE is already published. Raise the version in nextflow.config."
+                     exit 1 ;;
+            *) echo "::error::Could not tell whether $IMAGE exists ($STATE)."
+               exit 1 ;;
           esac
 
       - name: Show the logs of the failed tasks

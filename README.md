@@ -71,7 +71,8 @@ version** in `nextflow.config`, both in `process.container` and in `manifest.ver
 After that, the publishing step leaves it as it is when nothing that goes into the image changed,
 and fails when something did and the version was not raised. What goes into the image is the
 `Dockerfile`, `envs/environment.yml` and the sources of its `COPY` and `ADD` instructions
-(`.github/image_inputs.py`).
+(`.github/image_inputs.py`). Pull requests run the same comparison, so a forgotten version shows
+before the merge. The base image is pinned by digest in the `Dockerfile`.
 
 ## Programs used, and what each one is for
 
